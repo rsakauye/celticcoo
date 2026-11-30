@@ -1,0 +1,120 @@
+---
+// Event or shop submission. Same field styling as the listing forms.
+// kind is "event" or "vendor".
+import { COPY as LISTING_COPY, listingConfig } from '../lib/listing.js';
+import { u } from '../lib/site.js';
+
+const { kind = 'event', turnstileSitekey = '', contactEmail = '' } = Astro.props;
+const event = kind === 'event';
+const x = event ? 'e' : 'v';
+const sectionId = event ? 'event' : 'shop';
+const provinces = listingConfig.provinces;
+const defaultProvince = listingConfig.defaultProvince;
+const turnstileOff = LISTING_COPY.form.turnstileOff.replace('{email}', contactEmail);
+const heading = event ? 'Submit an event' : 'List your shop or craft';
+const lead = event
+  ? 'Highland Games, concerts, ceilidhs, festivals and other Celtic events. A person checks the public page before the event goes on the calendar.'
+  : 'Kilt makers, Highland dress, piping and drumming supply, dance shoes, jewellery, tartan, food and gifts. A person checks this before it is listed.';
+---
+<section class="directory card" id={sectionId} aria-labelledby={`${x}-heading`}>
+  <h2 id={`${x}-heading`}>{heading}</h2>
+  <p>{lead}</p>
+  <div class="errors" data-errors role="alert" tabindex="-1" hidden><b>Please check the form</b><ul></ul></div>
+  <form data-directory={kind} data-turnstile-action="directory" action={u('api/directory')} method="post" accept-charset="UTF-8">
+    <input type="hidden" name="kind" value={kind} />
+    <input type="hidden" name="form_stamp" value="" />
+
+    <label class="field" for={`${x}-name`}>{event ? 'Event name' : 'Shop or maker name'} <span aria-hidden="true">*</span></label>
+    <input id={`${x}-name`} name="name" type="text" required maxlength="160" />
+    <p class="err" data-err-for="name" hidden></p>
+
+    {event && (
+      <>
+        <label class="field" for={`${x}-dates`}>Dates <span aria-hidden="true">*</span></label>
+        <input id={`${x}-dates`} name="dates" type="text" required maxlength="80" placeholder="2027-07-10 to 2027-07-11" />
+        <p class="err" data-err-for="dates" hidden></p>
+
+        <label class="field" for={`${x}-venue`}>Venue <span aria-hidden="true">*</span></label>
+        <input id={`${x}-venue`} name="venue" type="text" required maxlength="160" />
+        <p class="err" data-err-for="venue" hidden></p>
+      </>
+    )}
+
+    <div class="row two">
+      <div>
+        <label class="field" for={`${x}-city`}>City <span aria-hidden="true">*</span></label>
+        <input id={`${x}-city`} name="city" type="text" required maxlength="80" autocomplete="address-level2" />
+        <p class="err" data-err-for="city" hidden></p>
+      </div>
+      <div>
+        <label class="field" for={`${x}-province`}>Province</label>
+        <select id={`${x}-province`} name="province">
+          {provinces.map(([id, label]) => <option value={id} selected={id === defaultProvince}>{label}</option>)}
+        </select>
+      </div>
+    </div>
+
+    <label class="field" for={`${x}-url`}>{event ? 'Event website or public social page' : 'Website or public social page'} <span aria-hidden="true">*</span></label>
+    <input id={`${x}-url`} name="url" type="url" required maxlength="300" inputmode="url" placeholder="https://" />
+    <p class="hint">A page a person can open and check. A free email address is fine for the contact below.</p>
+    <p class="err" data-err-for="url" hidden></p>
+
+    <label class="field" for={`${x}-note`}>Anything else</label>
+    <textarea id={`${x}-note`} name="note" rows="3" maxlength="600"></textarea>
+
+    <label class="field" for={`${x}-submitter`}>Your name <span aria-hidden="true">*</span></label>
+    <input id={`${x}-submitter`} name="submitter_name" type="text" required maxlength="160" autocomplete="name" />
+    <p class="err" data-err-for="submitter_name" hidden></p>
+
+    <label class="field" for={`${x}-email`}>Your email <span aria-hidden="true">*</span></label>
+    <input id={`${x}-email`} name="email" type="email" required maxlength="200" autocomplete="email" />
+    <p class="hint">Any address is fine, including a free mailbox. We use it to reply. It is not published.</p>
+    <p class="err" data-err-for="email" hidden></p>
+
+    <label class="field" for={`${x}-role`}>Your role</label>
+    <input id={`${x}-role`} name="role" type="text" maxlength="80" />
+
+    <div class="hp">
+      <label for={`${x}-hp`}>Leave this field blank</label>
+      <input id={`${x}-hp`} name="directory_hp" type="text" tabindex="-1" autocomplete="off" value="" />
+    </div>
+    <div class="turnstile-field">
+      <p class="field">{LISTING_COPY.form.turnstileLabel}</p>
+      {turnstileSitekey
+        ? <div class="turnstile" data-directory-turnstile></div>
+        : <p class="note">{turnstileOff}</p>}
+      <p class="err" data-err-for="turnstile" hidden></p>
+    </div>
+    <p class="err" data-err-for="form_stamp" hidden></p>
+    <button class="btn" type="submit">Send for review</button>
+    <p class="err" data-fallback hidden></p>
+  </form>
+  <div class="thanks" data-thanks hidden>
+    <p tabindex="-1">Thanks. A person will check this before it goes on the site. Nothing is published from the form.</p>
+  </div>
+</section>
+
+<style>
+  .directory { margin: 1.5rem 0 0; max-width: 42rem; scroll-margin-top: 5rem; }
+  .directory h2 { margin-top: 0; }
+  .directory .field { display: block; font-weight: 650; margin: .85rem 0 .25rem; }
+  .directory .hint { color: var(--muted); font-size: .92rem; margin: .3rem 0 0; }
+  .directory input[type="text"], .directory input[type="email"], .directory input[type="url"], .directory select, .directory textarea {
+    width: 100%; font: inherit; padding: .55rem .65rem; border: 1px solid #cdbda3; border-radius: 8px; background: #fff; color: var(--fg);
+  }
+  .directory textarea { min-height: 5rem; resize: vertical; }
+  .directory .row { display: flex; flex-direction: column; gap: .2rem; }
+  .directory .note { background: #fff4e8; border: 1px solid #f1cfae; border-radius: 10px; padding: .7rem .8rem; margin: .5rem 0; }
+  .directory .errors { background: #fff4e8; border: 1px solid #e0843f; border-radius: 10px; padding: .7rem .8rem; margin: .5rem 0; }
+  .directory .errors ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+  .directory .err { color: #8a3b0d; font-weight: 700; margin: .25rem 0 0; }
+  .directory [aria-invalid="true"] { border-color: #8a3b0d; }
+  .directory .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  .directory .turnstile { margin: .4rem 0 .2rem; min-height: 65px; }
+  .directory .btn { width: 100%; text-align: center; margin-top: .9rem; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  .directory .thanks { background: #fff4e8; border: 1px solid #f1cfae; border-radius: 10px; padding: .7rem .9rem; margin-top: .6rem; }
+  @media (min-width: 700px) {
+    .directory .row.two { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem 1rem; }
+    .directory .btn { width: auto; }
+  }
+</style>

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "about": "Labelled vendor, market, craft-fair, and trade-show invitations. Add an object with label fake or legit, a sender domain (never a full address), an event name, a short paraphrase, the feature flags, and an optional note. The inbound scorer reads this file. It does not call a paid service.",
+  "examples": [
+    {
+      "id": "2026-11-23-edmonton-lunar",
+      "seen": "2026-11-23",
+      "label": "fake",
+      "sender_domain": "gmail.com",
+      "local_part": "",
+      "event_name": "Edmonton Lunar New Year Extravaganza 2027",
+      "summary": "Generic greeting to vendors, no mention of the site, and a Google Form application.",
+      "features": {
+        "free_mail": true,
+        "generic_greeting": true,
+        "omits_coo": true,
+        "cold_invite": true,
+        "external_application": true,
+        "google_form": true,
+        "booth_fee": false,
+        "lookalike_local": false
+      },
+      "note": ""
+    },
+    {
+      "id": "2026-11-23-agribition",
+      "seen": "2026-11-23",
+      "label": "fake",
+      "sender_domain": "outlook.com",
+      "local_part": "canadianwesternagribiton",
+      "event_name": "Canadian Western Agribition 2026",
+      "summary": "Generic greeting, a misspelled lookalike name in the local part, a booth fee, and a Google Form application.",
+      "features": {
+        "free_mail": true,
+        "generic_greeting": true,
+        "omits_coo": true,
+        "cold_invite": true,
+        "external_application": true,
+        "google_form": true,
+        "booth_fee": true,
+        "lookalike_local": true
+      },
+      "note": ""
+    },
+    {
+      "id": "2026-11-27-market-collective",
+      "seen": "2026-11-27",
+      "label": "fake",
+      "sender_domain": "yahoo.com",
+      "local_part": "",
+      "event_name": "Market Collective Holiday Market 2026",
+      "summary": "Generic greeting from a free-mail address, cold, with no mention of the site.",
+      "features": {
+        "free_mail": true,
+        "generic_greeting": true,
+        "omits_coo": true,
+        "cold_invite": true,
+        "external_application": false,
+        "google_form": false,
+        "booth_fee": false,
+        "lookalike_local": false
+      },
+      "note": ""
+    }
+  ]
+}

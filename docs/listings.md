@@ -15,6 +15,14 @@ Performers, bands, clubs, dance schools and lessons groups can list themselves f
 
 Listed clubs do not appear on `/groups` by themselves. That page is the weekly link-checked data file. When a club is listed, the queue card shows the `data/groups_canada.json` row to add in a normal pull request.
 
+## Events and shops
+
+`/submit#event` and `/submit#shop` post to `site/functions/api/directory.js`. An event needs a public website or social page, the dates, the venue, and the city. A shop needs a public page and the city. A free-mail address is accepted. The form also has a honeypot and a server-signed fill time (`/api/form-stamp`, signed with the existing Turnstile secret). Turnstile is checked on the server with action `directory`.
+
+A valid row is stored in `directory_submissions` with status `pending`. That column only allows `pending`. Nothing on the site reads the table, and the form does not write `data/events_manual.json`. A person adds a checked event or shop in the usual data file. Apply `site/migrations/0015_directory_submissions.sql` by hand before deploying the form. A deploy does not apply it.
+
+`data/replies/organizer-submission.txt` is a hello@ note you can paste yourself. It points an organizer at `/submit/`. No code loads it, drafts it, or sends it.
+
 ## Chat
 
 `GET /api/listings` with the chat bearer token (`APPROVAL_API_TOKEN`) lists the queue without the submitter's name or email. It is read-only. A POST answers 405. Status changes and sends happen only on the signed page.

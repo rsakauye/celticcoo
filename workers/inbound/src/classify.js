@@ -11,7 +11,7 @@
 // The phrase lists and the scorer live in shared/triage. This file is the
 // Celtic Coo adapter: redaction, the model call, and the reason codes.
 
-import { analyzeMessage, compileSite, DATE_RE } from '../../../shared/triage/engine.js';
+import { analyzeMessage, compileSite, DATE_RE, stripBoilerplate } from '../../../shared/triage/engine.js';
 import celticcoo from '../../../shared/triage/sites/celticcoo.js';
 import { fold } from '../../../shared/triage/text.js';
 import { oneLine, stripModelThinking } from './text.js';
@@ -40,6 +40,17 @@ const RETIRED_MODELS = new Set([
 ]);
 
 export const AI_RUN_TIMEOUT_MS = 8_000;
+// All classify attempts together stay under this wall-clock budget so the
+// email handler still has time for the forward, D1, and the trust check.
+// Email handlers have been cancelled around 30 seconds of wall time.
+export const AI_CLASSIFY_BUDGET_MS = 18_000;
+// One try plus this many retries. A retry happens only for a timeout or a
+// capacity error, and only while the budget can still hold another try.
+export const AI_MAX_RETRIES = 2;
+// Quoted history is dropped before this cap. A 6_000 character slice was
+// still long enough, with the system prompt and JSON schema, to push Gemma
+// 4 past the 8 second timer on the slow tail.
+export const CLASSIFIER_BODY_LIMIT = 2_000;
 const MAX_TOKENS = 512;
 
 const SITE = compileSite(celticcoo);
@@ -219,9 +230,18 @@ export function textSignals(subject, text) {
   return analyzeMessage({ subject, text }, SITE).signals;
 }
 
+export function classifierBody(text) {
+  const stripped = stripBoilerplate(text).body;
+  const withBreaks = stripped
+    .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+    .replace(/<\/\s*p\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+  return withBreaks.replace(/[ \t]+\n/g, '\n').replace(/[ \t]{2,}/g, ' ').trim().slice(0, CLASSIFIER_BODY_LIMIT);
+}
+
 export function fenceEmail(subject, text) {
   const strip = (value) => String(value ?? '').replace(/<\/?untrusted-email>/gi, '');
-  const body = strip(text).slice(0, 6000);
+  const body = strip(classifierBody(text));
   return `<untrusted-email>\nSubject: ${strip(oneLine(subject, 300))}\n\n${body}\n</untrusted-email>`;
 }
 
@@ -547,16 +567,29 @@ function asError(err) {
   return wrapped;
 }
 
-function runBounded(run, model, payload, ms) {
+function timeoutError() {
+  const err = new Error('timeout');
+  err.name = 'TimeoutError';
+  err.code = 'timeout';
+  return err;
+}
+
+// The timer used to reject the waiter and leave env.AI.run running. Pass
+// AbortSignal so the provider call is cancelled before a retry starts.
+// beta: false keeps the binding on the fetch path, where the signal works.
+export function runAiBounded(run, model, payload, ms) {
+  const controller = new AbortController();
   let timer;
-  const pending = Promise.resolve().then(() => run(model, payload));
+  const pending = Promise.resolve().then(() => run(model, payload, { signal: controller.signal, beta: false }));
   pending.catch(() => {});
   return new Promise((resolve, reject) => {
-    timer = setTimeout(() => {
-      const err = new Error('timeout');
-      err.name = 'TimeoutError';
-      err.code = 'timeout';
+    const fail = (err) => {
+      clearTimeout(timer);
       reject(err);
+    };
+    timer = setTimeout(() => {
+      controller.abort();
+      fail(timeoutError());
     }, ms);
     pending.then(
       (value) => {
@@ -564,8 +597,8 @@ function runBounded(run, model, payload, ms) {
         resolve(value);
       },
       (err) => {
-        clearTimeout(timer);
-        reject(err);
+        if (controller.signal.aborted) fail(timeoutError());
+        else fail(err);
       },
     );
   });
@@ -657,7 +690,7 @@ function preferReason(current, next) {
 
 export function resolveAiRunner(env, deps = {}) {
   if (typeof deps.run === 'function') {
-    return { run: (model, payload) => deps.run(model, payload), binding: 'deps', runType: 'function' };
+    return { run: (model, payload, options) => deps.run(model, payload, options), binding: 'deps', runType: 'function' };
   }
   const ai = env && env.AI;
   const binding = ai == null ? 'missing' : typeof ai;
@@ -665,7 +698,7 @@ export function resolveAiRunner(env, deps = {}) {
   if (ai == null || ai.run == null) return { run: null, binding, runType };
   const run = ai.run;
   return {
-    run: (model, payload) => run.call(ai, model, payload),
+    run: (model, payload, options) => run.call(ai, model, payload, options),
     binding,
     runType,
   };
@@ -686,10 +719,18 @@ export async function classifyMessage(input, env, deps = {}) {
   const model = modelName(env);
   const prompt = buildClassifierPrompt(input);
   const timeoutMs = Number(deps.timeoutMs) > 0 ? Number(deps.timeoutMs) : AI_RUN_TIMEOUT_MS;
+  const budgetMs = Number(deps.budgetMs) > 0 ? Number(deps.budgetMs) : AI_CLASSIFY_BUDGET_MS;
+  const maxAttempts = 1 + (Number.isInteger(deps.maxRetries) && deps.maxRetries >= 0 ? deps.maxRetries : AI_MAX_RETRIES);
+  const started = Date.now();
+  let attempts = 0;
   let lastReason = '';
   let lastDiag = null;
   let promptRetry = false;
   const attemptReasons = {};
+
+  function remaining() {
+    return budgetMs - (Date.now() - started);
+  }
 
   function noteError(mode, err) {
     const error = asError(err);
@@ -698,13 +739,28 @@ export async function classifyMessage(input, env, deps = {}) {
     attemptReasons[mode] = reason;
     lastReason = preferReason(lastReason, reason);
     if (needsPrompt(error)) promptRetry = true;
-    return reason === 'ai_unavailable' || reason === 'ai_failed:timeout';
+    return reason;
+  }
+
+  function retryable(reason) {
+    return reason === 'ai_failed:timeout' || reason === 'ai_capacity';
+  }
+
+  function afterFailure(mode, err) {
+    const reason = noteError(mode, err);
+    if (reason === 'ai_unavailable') return 'stop';
+    if (retryable(reason) && attempts < maxAttempts && remaining() > 200) return 'retry';
+    return 'next';
   }
 
   async function oneAttempt(mode) {
+    const left = remaining();
+    if (left < 200) return 'budget';
+    const ms = Math.min(timeoutMs, left);
+    attempts += 1;
     try {
-      const result = await runBounded(runner.run, model, attemptPayload(prompt, mode), timeoutMs);
-      if (isAiError(result)) return noteError(mode, errorFromResult(result)) ? 'stop' : 'next';
+      const result = await runAiBounded(runner.run, model, attemptPayload(prompt, mode), ms);
+      if (isAiError(result)) return afterFailure(mode, errorFromResult(result));
       const inspected = inspectAiResult(result);
       if (!inspected.classification) {
         const reason = inspected.failure === 'invalid_category'
@@ -718,26 +774,61 @@ export async function classifyMessage(input, env, deps = {}) {
       const reason = chosen.classifier === 'rules'
         ? 'rules_override'
         : (mode === 'schema' ? 'ai_ok' : mode === 'prompt' ? 'ai_prompt' : 'ai_text');
-      reportClassify(deps, { classifier: chosen.classifier, reason });
-      return { done: { ...chosen, reason, detailSlug: '' } };
+      const detailSlug = attempts > 1 ? `attempts_${attempts}` : '';
+      reportClassify(deps, { classifier: chosen.classifier, reason, attempts });
+      return { done: { ...chosen, reason, detailSlug, attempts } };
     } catch (err) {
-      return noteError(mode, err) ? 'stop' : 'next';
+      return afterFailure(mode, err);
     }
   }
 
-  for (const mode of ['schema', 'text']) {
+  function backoff(retryIndex) {
+    if (typeof deps.retryDelayMs === 'number') return Math.max(0, deps.retryDelayMs);
+    const capped = Math.min(800, 200 * (2 ** Math.max(0, retryIndex)));
+    const half = Math.floor(capped / 2);
+    return half + Math.floor(Math.random() * (half + 1));
+  }
+
+  async function pause(retryIndex) {
+    const delay = Math.min(backoff(retryIndex), Math.max(0, remaining() - 200));
+    if (delay <= 0) return;
+    if (typeof deps.sleep === 'function') await deps.sleep(delay);
+    else await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+
+  let mode = 'schema';
+  let sawText = false;
+  let sawPrompt = false;
+  while (attempts < maxAttempts) {
     const outcome = await oneAttempt(mode);
     if (outcome && outcome.done) return outcome.done;
-    if (outcome === 'stop') break;
-  }
-  if (promptRetry && !attemptReasons.prompt) {
-    const outcome = await oneAttempt('prompt');
-    if (outcome && outcome.done) return outcome.done;
+    if (outcome === 'stop' || outcome === 'budget') break;
+    if (outcome === 'retry') {
+      await pause(attempts - 1);
+      continue;
+    }
+    if (mode === 'schema') {
+      mode = 'text';
+      sawText = true;
+      continue;
+    }
+    if (promptRetry && !sawPrompt) {
+      mode = 'prompt';
+      sawPrompt = true;
+      continue;
+    }
+    if (!sawText) {
+      mode = 'text';
+      sawText = true;
+      continue;
+    }
+    break;
   }
   if (!lastReason) lastReason = 'ai_failed:run_error';
   const fields = {
     classifier: 'rules',
     reason: lastReason,
+    attempts,
     schema_reason: attemptReasons.schema || '',
     text_reason: attemptReasons.text || '',
   };
@@ -748,5 +839,7 @@ export async function classifyMessage(input, env, deps = {}) {
     if (lastDiag.message) fields.error_message = lastDiag.message;
   }
   reportClassify(deps, fields);
-  return { ...rules, reason: lastReason, detailSlug: lastDiag ? lastDiag.slug : '' };
+  const extra = lastDiag && lastDiag.slug && !/^(?:timeout|abort)/.test(lastDiag.slug) ? lastDiag.slug : '';
+  const detailSlug = [`attempts_${attempts}`, extra].filter(Boolean).join('_').slice(0, 80);
+  return { ...rules, reason: lastReason, detailSlug, attempts };
 }

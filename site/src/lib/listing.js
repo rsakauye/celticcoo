@@ -570,16 +570,19 @@ export async function handleListingRequest(request, deps = {}) {
     await note(store, request, { reason: 'honeypot', detail: kind }, token);
     return wants ? json(200, { ok: true }) : html(200, 'Thanks', [success]);
   }
-  if (typeof deps.verify === 'function') {
-    let verdict;
-    try { verdict = await deps.verify(token, request); }
-    catch { verdict = { ok: false, reason: 'turnstile_unavailable', detail: '' }; }
-    if (!verdict || verdict.ok !== true) {
-      const reason = (verdict && verdict.reason) || 'turnstile_rejected';
-      await note(store, request, { reason, detail: (verdict && verdict.detail) || '' }, token);
-      const message = cfg.copy.errors.turnstile;
-      return wants ? json(403, { ok: false, code: reason, errors: { turnstile: message } }) : html(403, F.errorsHeading, [message]);
-    }
+  if (typeof deps.verify !== 'function') {
+    await note(store, request, { reason: 'turnstile_not_configured', detail: kind }, token);
+    const message = cfg.copy.errors.turnstile;
+    return wants ? json(403, { ok: false, code: 'turnstile_not_configured', errors: { turnstile: message } }) : html(403, F.errorsHeading, [message]);
+  }
+  let verdict;
+  try { verdict = await deps.verify(token, request); }
+  catch { verdict = { ok: false, reason: 'turnstile_unavailable', detail: '' }; }
+  if (!verdict || verdict.ok !== true) {
+    const reason = (verdict && verdict.reason) || 'turnstile_rejected';
+    await note(store, request, { reason, detail: (verdict && verdict.detail) || '' }, token);
+    const message = cfg.copy.errors.turnstile;
+    return wants ? json(403, { ok: false, code: reason, errors: { turnstile: message } }) : html(403, F.errorsHeading, [message]);
   }
   const result = validateListing(input, cfg);
   if (!result.ok) {

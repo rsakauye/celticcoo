@@ -1,13 +1,11 @@
 ---
 import Base from '../../layouts/Base.astro';
 import ListingForm from '../../components/ListingForm.astro';
-import { u, CONTACT_EMAIL, SUBMIT_FORM_URL } from '../../lib/site.js';
+import DirectoryForm from '../../components/DirectoryForm.astro';
+import { u, CONTACT_EMAIL } from '../../lib/site.js';
 import { bookingConfig } from '../../lib/booking.js';
 import { COPY, LIMITS } from '../../lib/listing.js';
-// TODO: replace the mailto with a real form (Tally / Google Form / Cloudflare worker) once an inbox exists.
 const mail = (subject, body) => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-const eventBody = 'Event name:\nStart date (YYYY-MM-DD):\nEnd date:\nCity and province:\nType (Highland Games, pipe band, dance, ceilidh, parade, performance or demo, cultural celebration, festival, other):\nIs admission free, paid, or not stated? Paste the line from the page that says so:\nOfficial website or page that shows the date:\nYour name and role (organizer, volunteer, fan):\n';
-const shopBody = 'Shop or maker name:\nCity and province:\nWhat you sell or make:\nWebsite:\nAre you at any Highland Games this year? Which ones?\nYour name and role:\n';
 const rawTurnstile = String(import.meta.env.PUBLIC_TURNSTILE_SITEKEY || '').trim();
 const turnstileSitekey = /^[A-Za-z0-9_-]{10,100}$/.test(rawTurnstile) ? rawTurnstile : '';
 const S = COPY.submitIntro;
@@ -27,16 +25,12 @@ const listingMessages = JSON.stringify({
     <div class="card">
       <h2 style="margin-top:0">📅 Submit an event</h2>
       <p>Highland Games, pipe band contests, dance competitions, ceilidhs, parades, concerts and demonstrations, cultural celebrations, Gaelic classes, Burns suppers, fundraisers and festivals are all welcome. If admission is free, say so and include the link that says it.</p>
-      {SUBMIT_FORM_URL
-        ? <a class="btn" href={SUBMIT_FORM_URL} rel="noopener" target="_blank">Open the submission form</a>
-        : <a class="btn" href={mail('Event for The Celtic Coo', eventBody)}>Email us the details</a>}
+      <a class="btn" href="#event">Open the event form</a>
     </div>
     <div class="card">
       <h2 style="margin-top:0">🛍️ List your shop or craft</h2>
       <p>Kilt makers, Highland dress, piping and drumming supply, dance shoes, jewellery, tartan, food and gifts. Shops anywhere in Canada.</p>
-      {SUBMIT_FORM_URL
-        ? <a class="btn" href={SUBMIT_FORM_URL} rel="noopener" target="_blank">Open the listing form</a>
-        : <a class="btn" href={mail('Shop listing for The Celtic Coo', shopBody)}>Email us your shop</a>}
+      <a class="btn" href="#shop">Open the shop form</a>
     </div>
     <div class="card">
       <h2 style="margin-top:0">🎶 {COPY.performerForm.heading}</h2>
@@ -54,12 +48,14 @@ const listingMessages = JSON.stringify({
       <a class="btn ghost" href={mail('Correction for The Celtic Coo', 'Page or listing:\nWhat should change:\nSource link:\n')}>Send a correction</a>
     </div>
   </div>
-  {!SUBMIT_FORM_URL && <p class="muted" style="margin-top:1.5rem">Or write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. An online form is on the way.</p>}
+  <p class="muted" style="margin-top:1.5rem">Or write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> if the form will not send.</p>
 
   <noscript>
     <p class="card" style="margin-top:1.5rem">Scripts are off in this browser. The person check on the forms below needs scripts, so you may need to email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> instead.</p>
   </noscript>
 
+  <DirectoryForm kind="event" turnstileSitekey={turnstileSitekey} contactEmail={CONTACT_EMAIL} />
+  <DirectoryForm kind="vendor" turnstileSitekey={turnstileSitekey} contactEmail={CONTACT_EMAIL} />
   <ListingForm kind="performer" turnstileSitekey={turnstileSitekey} contactEmail={CONTACT_EMAIL} />
   <ListingForm kind="group" turnstileSitekey={turnstileSitekey} contactEmail={CONTACT_EMAIL} />
 
@@ -185,14 +181,92 @@ const listingMessages = JSON.stringify({
             });
         });
       });
-      if (turnstileSitekey && forms.length) {
+      var directoryForms = Array.prototype.slice.call(document.querySelectorAll('form[data-directory]'));
+      function publicUrl(value) {
+        if (!value) return false;
+        try {
+          var url = new URL(value);
+          return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.indexOf('.') > 0 && !url.username && !url.password;
+        } catch (e) { return false; }
+      }
+      directoryForms.forEach(function (form) {
+        var section = form.closest('section');
+        var box = section.querySelector('[data-errors]');
+        var thanks = section.querySelector('[data-thanks]');
+        var fallback = form.querySelector('[data-fallback]');
+        var submit = form.querySelector('button[type="submit"]');
+        var kind = form.getAttribute('data-directory');
+        var stampUrl = String(form.action || '').replace(/api\/directory\/?$/, 'api/form-stamp') + '?kind=' + encodeURIComponent(kind);
+        fetch(stampUrl, { headers: { Accept: 'application/json' } })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data && data.stamp) form.querySelector('input[name="form_stamp"]').value = data.stamp;
+          })
+          .catch(function () {});
+        function showErrors(errors) {
+          var keys = Object.keys(errors || {});
+          form.querySelectorAll('[data-err-for]').forEach(function (p) {
+            var key = p.getAttribute('data-err-for');
+            p.hidden = !errors[key];
+            p.textContent = errors[key] || '';
+          });
+          var list = box.querySelector('ul');
+          list.textContent = '';
+          keys.forEach(function (key) { var li = document.createElement('li'); li.textContent = errors[key]; list.appendChild(li); });
+          box.hidden = keys.length === 0;
+          if (keys.length) box.focus();
+        }
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          fallback.hidden = true;
+          if (form.querySelector('input[name="directory_hp"]').value.trim()) { form.hidden = true; thanks.hidden = false; return; }
+          var val = function (name) { var el = form.elements[name]; return el && el.value ? String(el.value).trim() : ''; };
+          var errors = {};
+          if (!val('name')) errors.name = 'Add the name.';
+          if (!val('city')) errors.city = 'Add the city.';
+          if (!publicUrl(val('url'))) errors.url = 'Add a public website or social page, starting with https://.';
+          if (kind === 'event') {
+            if (!val('dates') || !/20\d{2}/.test(val('dates'))) errors.dates = 'Add the dates.';
+            if (!val('venue')) errors.venue = 'Add the venue.';
+          }
+          if (!val('submitter_name')) errors.submitter_name = 'Add the name.';
+          var email = form.querySelector('input[name="email"]');
+          if (!email.value.trim() || (email.validity && !email.validity.valid)) errors.email = 'Add an email we can reply to.';
+          if (turnstileSitekey) {
+            var token = form.querySelector('input[name="cf-turnstile-response"]');
+            if (!token || !token.value || token.value.length > 2048) errors.turnstile = 'Please confirm you\'re a person, then send again.';
+          }
+          if (Object.keys(errors).length) { showErrors(errors); return; }
+          showErrors({});
+          submit.disabled = true;
+          fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } })
+            .then(function (res) { return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; }); })
+            .then(function (out) {
+              if (out.res.ok && out.data && out.data.ok) {
+                form.hidden = true;
+                box.hidden = true;
+                thanks.hidden = false;
+              } else if (out.data && out.data.errors) {
+                showErrors(out.data.errors);
+              } else {
+                fallback.hidden = false;
+                fallback.textContent = 'Please reload the page and send the form again.';
+              }
+            })
+            .catch(function () { fallback.hidden = false; fallback.textContent = 'Please reload the page and send the form again.'; })
+            .then(function () { submit.disabled = false; });
+        });
+      });
+      var turnstileForms = forms.concat(directoryForms);
+      if (turnstileSitekey && turnstileForms.length) {
         window.onListingTurnstileLoad = function () {
           var api = window.turnstile;
           if (!api || typeof api.render !== 'function') return;
-          forms.forEach(function (form) {
-            var el = form.querySelector('[data-listing-turnstile]');
+          turnstileForms.forEach(function (form) {
+            var el = form.querySelector('[data-listing-turnstile], [data-directory-turnstile]');
             if (!el || form.getAttribute('data-turnstile-id')) return;
-            var id = api.render(el, { sitekey: turnstileSitekey, action: 'listing', theme: 'light' });
+            var action = form.getAttribute('data-turnstile-action') || 'listing';
+            var id = api.render(el, { sitekey: turnstileSitekey, action: action, theme: 'light' });
             if (id) form.setAttribute('data-turnstile-id', id);
           });
         };

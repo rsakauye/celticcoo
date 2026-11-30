@@ -62,7 +62,7 @@ The Worker now logs one line, `inbound classify`, with a short `reason`. On a fa
 | `ai_request` | The call was rejected for JSON mode, schema, temperature, or `max_tokens`. |
 | `ai_quota` | Neuron allocation or a paid-plan model refusal (codes 3036 and 5035, or that text). |
 | `ai_capacity` | Workers AI was out of capacity or rate limited (code 3040 or HTTP 429). |
-| `ai_failed:timeout` | The call timed out or was aborted. A timed-out attempt is not retried. |
+| `ai_failed:timeout` | The call timed out or was aborted. A timeout is retried up to twice, with a short backoff, while the classify budget (18 seconds) still has room. The attempt count is stored on `classifier_reason` as `ai_failed:timeout:attempts_3`. |
 | `ai_model` | The model id was not found, was removed, or is deprecated (code 6002 or 5028, or that text). |
 | `ai_failed:parse_error` | The model replied, but the text was not a JSON object. |
 | `ai_failed:invalid_category` | The model replied with JSON whose category is not in the allowed list. |
@@ -70,7 +70,7 @@ The Worker now logs one line, `inbound classify`, with a short `reason`. On a fa
 | `ai_prompt` | JSON mode and the messages call did not succeed, and a `prompt` call did. |
 | `rules_override` | The model answered, and a clear rules match overrode it. |
 
-The same code is stored on the row as `classifier_reason`. A failure appends a short slug, for example `ai_quota:3036_daily_free_allocation`. JSON mode is still tried first. `additionalProperties` is still not sent in the schema. If that attempt throws or does not parse, the Worker tries once more with messages only. If the error says `prompt` is required, it tries once more with `prompt`. The log line names which path worked.
+The same code is stored on the row as `classifier_reason`. A failure appends a short slug, for example `ai_quota:3036_daily_free_allocation`. JSON mode is still tried first. `additionalProperties` is still not sent in the schema. If that attempt throws or does not parse, the Worker tries once more with messages only. If the error says `prompt` is required, it tries once more with `prompt`. A timeout or a capacity error is retried up to twice on the same path, with a short wait that grows and then jitters, and the in-flight call is aborted first. The whole classify step stops at 18 seconds or three calls, whichever comes first, and the rules result is kept. `classifier_reason` ends with the attempt count, for example `ai_failed:timeout:attempts_3`. The log line names which path worked and includes `attempts`. Quoted reply history is left out of the model prompt, and the body sent to the model is capped at 2,000 characters.
 
 ### What failed on 26 October 2026
 
@@ -293,7 +293,15 @@ unset D1_DATABASE_ID
 
 Selecting `envelope_from`, `from_header`, `reply_to`, `subject`, `text_body`, or `summary` can print personal data on your machine. Don't paste that output into chat, a commit, an issue, or a log. `clarify_draft` is the questions, not the inbound message. `classifier_reason` is one of the codes above.
 
-`forward_status` is `sent`, `failed`, or `skipped`. `issue_status` is `skipped`, `filed`, or `failed`. `clarify_status` is empty, `pending_approval`, `approved`, `sent`, or `discarded`. `draft_skip_reason` is empty, or a comma-separated list of the automated-sender codes above.
+`forward_status` is `sent`, `failed`, or `skipped`. `issue_status` is `skipped`, `filed`, or `failed`. `clarify_status` is empty, `pending_approval`, `approved`, `sent`, or `discarded`. `draft_skip_reason` is empty, or a comma-separated list of the automated-sender codes above. A vendor or market invite the fake-invite scorer marks also has `suspected_fake` in `draft_skip_reason`. No draft is queued for that row, and nothing is marked to send.
+
+Suspected fake invites from the last seven days, without message text or addresses:
+
+```bash
+node scripts/intake-d1.mjs execute --command "SELECT id, category, created_at, draft_skip_reason, red_flags FROM inbound_emails WHERE created_at >= datetime('now', '-7 days') AND (draft_skip_reason LIKE '%suspected_fake%' OR red_flags LIKE '%suspected_fake%') ORDER BY created_at DESC LIMIT 50;"
+```
+
+`red_flags` holds `suspected_fake`, `suspected_fake_score`, and `suspected_fake_reasons` (short codes). It does not hold the sender address or the message.
 
 After the next real message, `classifier_reason` should be `ai_ok`, `ai_text`, or `ai_prompt` when the model ran, or a specific failure code such as `ai_failed:run_error` when it did not. The Workers log line `inbound classify` has the same reason.
 

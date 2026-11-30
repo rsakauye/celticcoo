@@ -26,6 +26,7 @@
 
 import { automatedReason, maybeAcknowledge } from './ack.js';
 import { classifyMessage, modelName, safeReason } from './classify.js';
+import { assessFakeInvite } from './fake-invite.js';
 import { planDraft } from './clarify.js';
 import {
   EXHIBITOR_CATEGORY,
@@ -178,6 +179,11 @@ async function processHello(message, env, deps, forward) {
   const classification = typeof deps.classify === 'function'
     ? await deps.classify(parsed, env)
     : await classifyMessage({ subject: parsed.subject, text: parsed.text }, env, deps);
+  const fake = assessFakeInvite({ subject: parsed.subject, text: parsed.text, from: sender });
+  if (fake.flagged) {
+    classification.category = EXHIBITOR_CATEGORY;
+    classification.fakeInvite = fake;
+  }
   let trust = { score: 20, reasons: [{ code: 'ai_check_failed', delta: 0 }], autoSend: false };
   try {
     trust = await assessTrust({ message, parsed, classification, env, deps, now });
@@ -185,6 +191,15 @@ async function processHello(message, env, deps, forward) {
     console.error(JSON.stringify({ message: 'inbound trust failed', code: codeOf(err) }));
   }
   const stored = storedTrust(trust);
+  if (fake.flagged) {
+    let flags = {};
+    try { flags = JSON.parse(stored.redFlags || '{}'); } catch { flags = {}; }
+    if (!flags || typeof flags !== 'object' || Array.isArray(flags)) flags = {};
+    flags.suspected_fake = true;
+    flags.suspected_fake_score = fake.score;
+    flags.suspected_fake_reasons = fake.reasons.join(',');
+    stored.redFlags = JSON.stringify(flags);
+  }
   let draftSkipReason = automatedReason(message, {
     fromHeader: parsed.fromHeader,
     replyTo: parsed.replyTo,
@@ -195,6 +210,9 @@ async function processHello(message, env, deps, forward) {
   // still apply, and other categories still skip on this header.
   if (classification.category === EXHIBITOR_CATEGORY) {
     draftSkipReason = exhibitorDraftSkipReason(draftSkipReason);
+  }
+  if (fake.flagged) {
+    draftSkipReason = [draftSkipReason, 'suspected_fake'].filter(Boolean).join(',');
   }
   const key = await dedupeKey(message, parsed.subject);
   // Earlier notes in the same conversation, so a reply that answers a question
@@ -240,6 +258,7 @@ async function processHello(message, env, deps, forward) {
   if (exhibitor) {
     const fields = JSON.parse(stored.missingFields || '[]');
     stored.missingFields = JSON.stringify([...new Set([...fields, ...exhibitor.missing_fields])]);
+    if (fake.flagged) exhibitor.review_flags = [...new Set([...(exhibitor.review_flags || []), 'suspected_fake'])];
   }
   const errorCode = [forward.error, parsed.parseError, optingOut ? 'opt_out' : ''].filter(Boolean).join(',') || '';
   const row = {
@@ -323,7 +342,7 @@ async function processHello(message, env, deps, forward) {
   // (kill switch, hold, 40 a day cap), the opt-out list, the automated-mail
   // skip, and one reply per thread. Off means a person approves every reply.
   let autoSend = '';
-  if (draft && exhibitor && autoSendMode(env) === 'on' && stopStatus === 'allowed' && draftSkipReason === '') {
+  if (draft && exhibitor && !fake.flagged && autoSendMode(env) === 'on' && stopStatus === 'allowed' && draftSkipReason === '') {
     try {
       const result = await applyReview({
         env,
@@ -335,7 +354,7 @@ async function processHello(message, env, deps, forward) {
       autoSend = codeOf(err);
     }
   }
-  if (forward.status === 'sent' && stopStatus === 'allowed') {
+  if (forward.status === 'sent' && stopStatus === 'allowed' && !fake.flagged) {
     try {
       await maybeAcknowledge(message, env, { ...deps, sender });
     } catch (err) {

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   CLASSIFIER_SCHEMA,
   DEFAULT_MODEL,
+  CLASSIFIER_BODY_LIMIT,
   classifyMessage,
+  classifierBody,
   inspectAiResult,
   modelName,
   parseAiResult,
@@ -27,9 +29,9 @@ function logsOf(run, extra = {}) {
     payloads,
     result: classifyMessage(input(), { AI_MODEL: DEFAULT_MODEL }, {
       log: (line) => logs.push(line),
-      run: async (model, payload) => {
+      run: async (model, payload, options) => {
         payloads.push({ model, payload });
-        return run(model, payload, payloads);
+        return run(model, payload, options);
       },
       ...extra,
     }),
@@ -163,12 +165,47 @@ test('a thrown run, a removed model, and a timeout record a short reason', async
   assert.equal((await gone.result).reason, 'ai_model');
   assertNoPrivate(gone.logs);
 
-  const timed = await logsOf(() => new Promise(() => {}), { timeoutMs: 30 });
+  const timed = await logsOf(() => new Promise(() => {}), {
+    timeoutMs: 20,
+    budgetMs: 500,
+    maxRetries: 2,
+    retryDelayMs: 0,
+  });
   const timedResult = await timed.result;
   assert.equal(timedResult.reason, 'ai_failed:timeout');
-  assert.equal(timed.payloads.length, 1);
+  assert.equal(timedResult.attempts, 3);
+  assert.equal(timedResult.detailSlug, 'attempts_3');
+  assert.equal(timed.payloads.length, 3);
   assert.match(timed.logs.at(-1), /"reason":"ai_failed:timeout"/);
+  assert.match(timed.logs.at(-1), /"attempts":3/);
   assertNoPrivate(timed.logs);
+});
+
+test('a timeout aborts the provider call and retries twice inside the budget', async () => {
+  let aborted = 0;
+  const run = await logsOf((_model, _payload, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener('abort', () => {
+      aborted += 1;
+      reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+    });
+  }), { timeoutMs: 20, budgetMs: 500, maxRetries: 2, retryDelayMs: 0 });
+  const result = await run.result;
+  assert.equal(result.classifier, 'rules');
+  assert.equal(result.reason, 'ai_failed:timeout');
+  assert.equal(result.attempts, 3);
+  assert.equal(aborted, 3);
+  assert.equal(run.payloads[0].payload.chat_template_kwargs.enable_thinking, false);
+});
+
+test('quoted history and oversized bodies are truncated before the model call', () => {
+  const quote = 'On Monday someone wrote:\n' + 'older note '.repeat(400);
+  const text = `Please book a piper for a wedding on 1 June 2027 in Calgary.\n\n${quote}`;
+  const body = classifierBody(text);
+  assert.match(body, /piper for a wedding/i);
+  assert.equal(body.includes('older note'), false);
+  assert.ok(body.length <= CLASSIFIER_BODY_LIMIT);
+  const huge = classifierBody(`Hello.\n${'word '.repeat(5000)}`);
+  assert.equal(huge.length, CLASSIFIER_BODY_LIMIT);
 });
 
 test('a prompt-required error retries once with prompt and without messages', async () => {
