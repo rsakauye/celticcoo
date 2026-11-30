@@ -3,7 +3,7 @@
 // Nothing in this file sends mail.
 
 import { assessGaps } from './clarify.js';
-import { fenceEmail, modelName, resolveAiRunner } from './classify.js';
+import { fenceEmail, modelName, resolveAiRunner, runAiBounded } from './classify.js';
 import { codeOf, envelopeAddress, oneEmail, originalSender } from './text.js';
 import {
   TRUST_CHECK_SCHEMA,
@@ -118,7 +118,7 @@ export async function checkTrustText(input, env, deps = {}) {
   const model = modelName(env);
   for (const mode of ['schema', 'text']) {
     try {
-      const result = await runner.run(model, trustPayload(user, mode));
+      const result = await runAiBounded(runner.run, model, trustPayload(user, mode), 6_000);
       const parsed = parseTrustCheck(result);
       if (!parsed) continue;
       const flags = ['spam', 'phishing', 'prompt_injection'].filter((flag) => {

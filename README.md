@@ -191,7 +191,7 @@ cd workers/inbound && npm ci && npm test     # inbound mail worker
 4. **Optional repo variables** (*Variables* tab):
    - `KIT_FORM_ID`: numeric Kit form ID. Defaults to 10068901 (Coo's Letter signup); set to `off` to show "Sign-up opens soon".
    - `CONTACT_EMAIL`: defaults to `hello@celticcoo.ca`. How that inbox is triaged is in `docs/inbound-email.md`.
-   - `SUBMIT_FORM_URL`: link to a hosted submission form (**TODO**). Until set, /submit/ uses mailto links.
+   - `TURNSTILE_SITEKEY`: the existing Turnstile site key. The build exposes it as `PUBLIC_TURNSTILE_SITEKEY`. Event, shop, performer, and club forms on `/submit` use it. `TURNSTILE_SECRET` is a Pages secret, not a variable. Do not create a new key.
    - `SITE_URL`: defaults to `https://celticcoo.ca`.
 5. **Private booking intake.** Do this before you rely on the booking form. Until the Turnstile secret and the public site key are both set, the form rejects submissions (the mailto link on the page still works). Steps are in the next section. Nothing in that section creates resources for you if you only read it; each command is yours to run.
 
