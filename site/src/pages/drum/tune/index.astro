@@ -2,7 +2,7 @@
 import Base from '../../../layouts/Base.astro';
 import { u } from '../../../lib/site.js';
 import { SENSITIVITY_DEFAULT } from '../../../lib/drumPractice.js';
-import { DEFAULT_LUGS, DEFAULT_RANGE, LUGS_MAX, LUGS_MIN, RANGES, RANGE_IDS } from '../../../lib/drumTuner.js';
+import { DEFAULT_LUGS, DEFAULT_RANGE, DEFAULT_TENSION, LUGS_MAX, LUGS_MIN, RANGES, RANGE_IDS, TENSIONS, TENSION_IDS } from '../../../lib/drumTuner.js';
 const avatar = u('img/ceilidh-avatar-52.png');
 const worklet = u('drum-tuner-worklet.js');
 const lugCounts = Array.from({ length: LUGS_MAX - LUGS_MIN + 1 }, (_, i) => LUGS_MIN + i);
@@ -11,7 +11,7 @@ const lugCounts = Array.from({ length: LUGS_MAX - LUGS_MIN + 1 }, (_, i) => LUGS
   <div class="tuner" data-drum-tuner data-worklet={worklet}>
     <p class="kicker">A wee tuner for the drum heads</p>
     <h1>Drum tuner</h1>
-    <p class="lede">Tap the head beside each lug in turn. The page hears the pitch of the ring, names the note, and tells you which lug to tighten or loosen so the head is even all round.</p>
+    <p class="lede">Tap the head beside each lug in turn, or each ear on a rope drum. The page hears the pitch of the ring, names the note, and tells you which one to tighten or loosen so the head is even all round.</p>
 
     <section class="card controls" aria-labelledby="set-title">
       <div class="head">
@@ -35,7 +35,13 @@ const lugCounts = Array.from({ length: LUGS_MAX - LUGS_MIN + 1 }, (_, i) => LUGS
         </label>
       </div>
 
-      <label class="field" for="lugs">Lugs on this head
+      <label class="field" for="tension">Tension
+        <select id="tension" data-tension>
+          {TENSION_IDS.map((id) => <option value={id} selected={id === DEFAULT_TENSION}>{TENSIONS[id].label}</option>)}
+        </select>
+      </label>
+
+      <label class="field" for="lugs"><span data-count-label>Lugs on this head</span>
         <select id="lugs" data-lugs>
           {lugCounts.map((n) => <option value={n} selected={n === DEFAULT_LUGS}>{n}</option>)}
         </select>
@@ -81,6 +87,7 @@ const lugCounts = Array.from({ length: LUGS_MAX - LUGS_MIN + 1 }, (_, i) => LUGS
     <section class="card block">
       <h2>What it can and cannot hear</h2>
       <p>The page takes the strongest pitch in the ring of one tap, inside the range for the drum you picked. That is one note of the head, and which note is loudest can change between a drum's centre and its edge. Tap every lug the same way, the same distance from the rim, so the lugs can be compared.</p>
+      <p>On a rope-tension drum, moving one ear can shift the ones beside it. Tap the neighbours again before you move on.</p>
       <p>It measures pitch, not tension, and it is only as good as the strike. Mute the other head or lay a cloth on it, and keep other drums quiet. A snare's wires can rattle along, so release them while you tune.</p>
     </section>
 

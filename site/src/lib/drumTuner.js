@@ -26,6 +26,21 @@ export const DEFAULT_RANGE = 'tenor';
 export const HZ_FLOOR = 30;
 export const HZ_CEILING = 2500;
 
+// How the drum is tensioned. A modern drum has rods and lugs. A rope drum has
+// leather ears on the ropes. The pitch reading is the same. Only the words differ.
+export const TENSIONS = {
+  modern: { label: 'Modern (rods and lugs)', part: 'lug' },
+  rope: { label: 'Rope tension (ears)', part: 'ear' },
+};
+export const TENSION_IDS = Object.keys(TENSIONS);
+export const DEFAULT_TENSION = 'modern';
+
+export function tensionFor(id) {
+  return TENSIONS[id] || TENSIONS[DEFAULT_TENSION];
+}
+
+const cap = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
 export const LUGS_MIN = 4;
 export const LUGS_MAX = 12;
 export const DEFAULT_LUGS = 8;
@@ -289,26 +304,26 @@ export function summarizeLugs(state, targetHz = null) {
   };
 }
 
-export function lugAdvice(lug) {
+export function lugAdvice(lug, noun = 'lug') {
   if (!lug || lug.cents == null) return '';
-  if (lug.action === 'even') return `Lug ${lug.number} is even.`;
+  if (lug.action === 'even') return `${cap(noun)} ${lug.number} is even.`;
   const verb = lug.action === 'tighten' ? 'Tighten' : 'Loosen';
-  return `${verb} lug ${lug.number}${lug.size ? ` ${lug.size}` : ''}.`;
+  return `${verb} ${noun} ${lug.number}${lug.size ? ` ${lug.size}` : ''}.`;
 }
 
-export function headline(summary, state) {
-  if (summary.measured === 0) return 'Tap the head beside lug 1 to start.';
-  if (!summary.usingTarget && summary.measured < 2) return 'Tap the next lug. Two taps start the comparison.';
+export function headline(summary, state, noun = 'lug') {
+  if (summary.measured === 0) return `Tap the head beside ${noun} 1 to start.`;
+  if (!summary.usingTarget && summary.measured < 2) return `Tap the next ${noun}. Two taps start the comparison.`;
   if (summary.allEven) return `Even all round. The spread is ${Math.round(summary.spread)} cents.`;
   if (!summary.allMeasured) {
     const next = state.current + 1;
     if (summary.worst && summary.worst.zone !== 'good') {
-      return `${lugAdvice(summary.worst)} Then tap lug ${next}.`;
+      return `${lugAdvice(summary.worst, noun)} Then tap ${noun} ${next}.`;
     }
-    return `Tap lug ${next}.`;
+    return `Tap ${noun} ${next}.`;
   }
   if (summary.worst && summary.worst.zone !== 'good') {
-    return `${lugAdvice(summary.worst)} It is ${describeCents(summary.worst.cents)}. Tap it again to check.`;
+    return `${lugAdvice(summary.worst, noun)} It is ${describeCents(summary.worst.cents)}. Tap it again to check.`;
   }
-  return 'Close all round. Tap any lug to check it again.';
+  return `Close all round. Tap any ${noun} to check it again.`;
 }

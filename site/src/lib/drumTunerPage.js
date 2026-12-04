@@ -23,6 +23,7 @@ import {
   selectLug,
   summarizeLugs,
   tapMessage,
+  tensionFor,
 } from './drumTuner.js';
 
 const ZONE_WORD = { good: 'even', close: 'close', off: 'off', none: 'not tapped yet' };
@@ -41,6 +42,8 @@ export function mountDrumTuner(root) {
   const maxInput = q('[data-max]');
   const rangeNote = q('[data-range-note]');
   const lugSelect = q('[data-lugs]');
+  const tensionSelect = q('[data-tension]');
+  const countLabel = q('[data-count-label]');
   const targetInput = q('[data-target]');
   const targetNote = q('[data-target-note]');
   const sensInput = q('[data-sens]');
@@ -67,8 +70,18 @@ export function mountDrumTuner(root) {
     lugs: createLugs(Number(lugSelect ? lugSelect.value : 8)),
     last: null,
     target: null,
+    tension: 'modern',
   };
   let ringCount = 0;
+
+  const noun = () => tensionFor(state.tension).part;
+  const cap = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+  function showTension() {
+    state.tension = tensionSelect ? tensionSelect.value : 'modern';
+    if (countLabel) countLabel.textContent = `${cap(noun())}s on this head`;
+    if (ring) ring.setAttribute('aria-label', `${cap(noun())}s, numbered clockwise from the top`);
+  }
 
   function setError(text) {
     if (!errorEl) return;
@@ -135,7 +148,7 @@ export function mountDrumTuner(root) {
       b.addEventListener('click', () => {
         state.lugs = selectLug(state.lugs, i);
         render();
-        setStatus(`Lug ${i + 1} selected. Tap the head beside it.`);
+        setStatus(`${cap(noun())} ${i + 1} selected. Tap the head beside it.`);
       });
       ring.appendChild(b);
     }
@@ -161,7 +174,7 @@ export function mountDrumTuner(root) {
       const detail = lug.hz
         ? `${formatHz(lug.hz)}${lug.cents == null ? '' : `, ${describeCents(lug.cents)}, ${ZONE_WORD[lug.zone]}`}`
         : ZONE_WORD.none;
-      b.setAttribute('aria-label', `Lug ${lug.number}, ${detail}. Select to tap it again.`);
+      b.setAttribute('aria-label', `${cap(noun())} ${lug.number}, ${detail}. Select to tap it again.`);
     });
 
     if (state.last) {
@@ -169,29 +182,29 @@ export function mountDrumTuner(root) {
       hzEl.textContent = formatHz(state.last.hz);
       noteEl.textContent = note ? note.label : '';
       const ref = summary.refHz;
-      vsEl.textContent = ref ? `Lug ${state.last.number}: ${describeCents(centsBetween(state.last.hz, ref))}` : `Lug ${state.last.number}`;
+      vsEl.textContent = ref ? `${cap(noun())} ${state.last.number}: ${describeCents(centsBetween(state.last.hz, ref))}` : `${cap(noun())} ${state.last.number}`;
     } else {
       hzEl.textContent = '— Hz';
       noteEl.textContent = '';
       vsEl.textContent = 'No tap yet';
     }
 
-    headEl.textContent = headline(summary, state.lugs);
+    headEl.textContent = headline(summary, state.lugs, noun());
     spreadEl.textContent = summary.spread == null
       ? ''
-      : `Spread ${Math.round(summary.spread)} cents across ${summary.measured} lugs${summary.usingTarget ? '' : ', against their average'}.`;
+      : `Spread ${Math.round(summary.spread)} cents across ${summary.measured} ${noun()}s${summary.usingTarget ? '' : ', against their average'}.`;
 
     listEl.textContent = '';
     summary.lugs.forEach((lug) => {
       const li = document.createElement('li');
       li.dataset.zone = lug.zone;
-      const parts = [`Lug ${lug.number}`];
+      const parts = [`${cap(noun())} ${lug.number}`];
       if (lug.hz) {
         parts.push(formatHz(lug.hz));
         const note = noteFromHz(lug.hz);
         if (note) parts.push(note.label);
         if (lug.cents != null) parts.push(describeCents(lug.cents));
-        if (lug.zone !== 'good' && lug.cents != null) parts.push(lugAdvice(lug));
+        if (lug.zone !== 'good' && lug.cents != null) parts.push(lugAdvice(lug, noun()));
       } else {
         parts.push('not tapped yet');
       }
@@ -214,10 +227,10 @@ export function mountDrumTuner(root) {
     const number = state.lugs.current + 1;
     state.lugs = recordLug(state.lugs, result.hz);
     state.last = { hz: result.hz, number };
-    setStatus(`Heard lug ${number}.`);
+    setStatus(`Heard ${noun()} ${number}.`);
     render();
     const note = noteFromHz(result.hz);
-    if (live) live.textContent = `Lug ${number}, ${result.hz.toFixed(1)} hertz, ${note ? note.label : ''}. ${headEl.textContent}`;
+    if (live) live.textContent = `${cap(noun())} ${number}, ${result.hz.toFixed(1)} hertz, ${note ? note.label : ''}. ${headEl.textContent}`;
   }
 
   // ---- Microphone -----------------------------------------------------------
@@ -296,7 +309,7 @@ export function mountDrumTuner(root) {
       state.sink.gain.value = 0;
       state.source.connect(state.node).connect(state.sink).connect(state.ctx.destination);
       state.running = true;
-      setStatus(`Listening. Tap the head beside lug ${state.lugs.current + 1}.`);
+      setStatus(`Listening. Tap the head beside ${noun()} ${state.lugs.current + 1}.`);
     } catch (err) {
       const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       setError(denied
@@ -322,10 +335,16 @@ export function mountDrumTuner(root) {
       state.lugs = createLugs(state.lugs.count);
       state.last = null;
       render();
-      setStatus(state.running ? 'Cleared. Tap the head beside lug 1.' : 'Cleared.');
+      setStatus(state.running ? `Cleared. Tap the head beside ${noun()} 1.` : 'Cleared.');
     });
   }
   if (drumSelect) drumSelect.addEventListener('change', showRange);
+  if (tensionSelect) {
+    tensionSelect.addEventListener('change', () => {
+      showTension();
+      render();
+    });
+  }
   if (minInput) minInput.addEventListener('input', showRange);
   if (maxInput) maxInput.addEventListener('input', showRange);
   if (lugSelect) {
@@ -350,6 +369,7 @@ export function mountDrumTuner(root) {
     if (state.running) teardown();
   });
 
+  showTension();
   showRange();
   readTarget();
   render();

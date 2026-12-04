@@ -9,6 +9,7 @@ import {
   CAPTURE_SECONDS,
   CAPTURE_SKIP_SECONDS,
   DEFAULT_LUGS,
+  DEFAULT_TENSION,
   GREEN_CENTS,
   LUGS_MAX,
   LUGS_MIN,
@@ -30,7 +31,9 @@ import {
   resizeLugs,
   selectLug,
   summarizeLugs,
+  TENSIONS,
   tapMessage,
+  tensionFor,
 } from '../src/lib/drumTuner.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -246,6 +249,22 @@ test('the headline walks a player through the head', () => {
   assert.equal(mid, 'Tighten lug 2 a little. Then tap lug 4.');
   s = recordLug(s, 200);
   assert.equal(headline(summarizeLugs(s), s), 'Tighten lug 2 a little. It is 19 cents flat. Tap it again to check.');
+});
+
+test('rope drums say ear and modern drums say lug', () => {
+  assert.equal(DEFAULT_TENSION, 'modern');
+  assert.equal(tensionFor('rope').part, 'ear');
+  assert.equal(tensionFor('modern').part, 'lug');
+  assert.equal(tensionFor('nope').part, 'lug');
+  for (const t of Object.values(TENSIONS)) assert.ok(t.label && t.part);
+  let s = createLugs(4);
+  assert.equal(headline(summarizeLugs(s), s, 'ear'), 'Tap the head beside ear 1 to start.');
+  for (const c of [0, -25, 0]) s = recordLug(s, 200 * 2 ** (c / 1200));
+  const sum = summarizeLugs(s);
+  assert.equal(lugAdvice(sum.lugs[1], 'ear'), 'Tighten ear 2 a little.');
+  assert.equal(headline(sum, s, 'ear'), 'Tighten ear 2 a little. Then tap ear 4.');
+  assert.equal(lugAdvice({ ...sum.lugs[0], action: 'even' }, 'ear'), 'Ear 1 is even.');
+  assert.equal(lugAdvice(sum.lugs[1]), 'Tighten lug 2 a little.');
 });
 
 test('the worklet captures one window after a strike and then waits', () => {
