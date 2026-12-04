@@ -1,0 +1,241 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { u } from '../../../lib/site.js';
+import { SENSITIVITY_DEFAULT } from '../../../lib/drumPractice.js';
+import { DEFAULT_LUGS, DEFAULT_RANGE, DEFAULT_TENSION, LUGS_MAX, LUGS_MIN, RANGES, RANGE_IDS, TENSIONS, TENSION_IDS } from '../../../lib/drumTuner.js';
+const avatar = u('img/ceilidh-avatar-52.png');
+const worklet = u('drum-tuner-worklet.js');
+const lugCounts = Array.from({ length: LUGS_MAX - LUGS_MIN + 1 }, (_, i) => LUGS_MIN + i);
+---
+<Base title="Drum tuner" noindex={true} hideCornerCoo={true} description="Tap each lug on a snare, tenor or bass drum and the page names the pitch and which lug to tighten or loosen. The microphone stays on your phone.">
+  <div class="tuner" data-drum-tuner data-worklet={worklet}>
+    <p class="kicker">A wee tuner for the drum heads</p>
+    <h1>Drum tuner</h1>
+    <p class="lede">Tap the head beside each lug in turn, or each ear on a rope drum. The page hears the pitch of the ring, names the note, and tells you which one to tighten or loosen so the head is even all round.</p>
+
+    <section class="card controls" aria-labelledby="set-title">
+      <div class="head">
+        <img src={avatar} alt="" width="52" height="52" class="sprite" />
+        <h2 id="set-title">Set up</h2>
+      </div>
+
+      <label class="field" for="drum">Drum
+        <select id="drum" data-drum aria-describedby="range-note">
+          {RANGE_IDS.map((id) => <option value={id} selected={id === DEFAULT_RANGE}>{RANGES[id].label}</option>)}
+          <option value="custom">Custom range</option>
+        </select>
+      </label>
+      <p id="range-note" class="muted" data-range-note></p>
+      <div class="custom" data-custom hidden>
+        <label class="field" for="min-hz">Lowest Hz
+          <input id="min-hz" data-min type="number" inputmode="numeric" min="30" max="2500" step="1" value="100" />
+        </label>
+        <label class="field" for="max-hz">Highest Hz
+          <input id="max-hz" data-max type="number" inputmode="numeric" min="30" max="2500" step="1" value="400" />
+        </label>
+      </div>
+
+      <label class="field" for="tension">Tension
+        <select id="tension" data-tension>
+          {TENSION_IDS.map((id) => <option value={id} selected={id === DEFAULT_TENSION}>{TENSIONS[id].label}</option>)}
+        </select>
+      </label>
+
+      <label class="field" for="lugs"><span data-count-label>Lugs on this head</span>
+        <select id="lugs" data-lugs>
+          {lugCounts.map((n) => <option value={n} selected={n === DEFAULT_LUGS}>{n}</option>)}
+        </select>
+      </label>
+
+      <label class="field" for="target">Target pitch, optional
+        <input id="target" data-target type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A3, F#3 or 220" aria-describedby="target-note" />
+      </label>
+      <p id="target-note" class="muted" data-target-note></p>
+
+      <div class="actions actions-main">
+        <button type="button" class="btn" data-start>Start listening</button>
+        <button type="button" class="btn ghost" data-reset>Start over</button>
+      </div>
+      <p class="err" data-error role="alert" hidden></p>
+      <p class="status" data-status role="status">Ready. Tap the button, then strike the head beside lug 1.</p>
+    </section>
+
+    <section class="card head-card" aria-labelledby="head-title">
+      <h2 id="head-title">The head</h2>
+      <p class="headline" data-headline></p>
+      <div class="drumhead">
+        <div class="ring" data-ring role="group" aria-label="Lugs, numbered clockwise from the top"></div>
+        <div class="centre-read" aria-hidden="true">
+          <p class="note" data-note></p>
+          <p class="hz" data-hz>— Hz</p>
+          <p class="vs" data-vs>No tap yet</p>
+        </div>
+      </div>
+      <div class="level" aria-hidden="true"><span data-levelbar></span></div>
+      <p class="spread" data-spread></p>
+      <ol class="list" data-list aria-label="Every lug"></ol>
+    </section>
+
+    <section class="card block" aria-labelledby="listen-title">
+      <h2 id="listen-title">Listening settings</h2>
+      <label class="field" for="sens">Tap sensitivity
+        <input id="sens" data-sens type="range" min="0" max="100" value={SENSITIVITY_DEFAULT} />
+      </label>
+      <p class="muted">Raise it if soft taps are missed. Lower it if the room sets it off. The bar above the list moves with every sound the microphone hears.</p>
+    </section>
+
+    <section class="card block">
+      <h2>What it can and cannot hear</h2>
+      <p>The page takes the strongest pitch in the ring of one tap, inside the range for the drum you picked. That is one note of the head, and which note is loudest can change between a drum's centre and its edge. Tap every lug the same way, the same distance from the rim, so the lugs can be compared.</p>
+      <p>On a rope-tension drum, moving one ear can shift the ones beside it. Tap the neighbours again before you move on.</p>
+      <p>It measures pitch, not tension, and it is only as good as the strike. Mute the other head or lay a cloth on it, and keep other drums quiet. A snare's wires can rattle along, so release them while you tune.</p>
+    </section>
+
+    <section class="card privacy">
+      <h2>Privacy</h2>
+      <p>Microphone audio is analyzed on your device only. Each tap is held for a moment to find its pitch, then dropped. Nothing is recorded, sent, or saved, and the microphone switches off when you stop or leave the page. Echo cancellation, noise suppression, and automatic gain stay off, so the phone does not treat a drum like a voice.</p>
+    </section>
+    <p class="sr-only" data-live aria-live="polite"></p>
+  </div>
+</Base>
+
+<script>
+  import { mountDrumTuner } from '../../../lib/drumTunerPage.js';
+  mountDrumTuner(document.querySelector('[data-drum-tuner]'));
+</script>
+
+<style>
+  /* Colours come from the site theme tokens (see Base.astro), so the high-contrast and
+     colour-blind modes re-theme this page with no extra rules. Colour is never the only
+     signal: each zone has its own border style and every lug shows its offset in cents. */
+  .tuner {
+    max-width: 760px;
+    --z-good: color-mix(in srgb, var(--green2) 30%, var(--card));
+    --z-close: color-mix(in srgb, var(--ginger2) 22%, var(--card));
+    --z-off: color-mix(in srgb, var(--ginger) 28%, var(--card));
+  }
+  .tuner h1 { font-size: clamp(1.6rem, 6.2vw, 2.15rem); margin: 0 0 .4rem; }
+  .kicker { color: var(--ginger); font-weight: 700; font-style: italic; margin: 0 0 .2rem; }
+  .lede { margin: 0 0 .9rem; color: var(--fg); }
+  .card { margin-top: 1rem; }
+  .head { display: flex; align-items: center; gap: .6rem; }
+  .head h2 { margin: 0; }
+  .sprite { image-rendering: pixelated; width: 52px; height: 52px; }
+  .field { display: grid; gap: .25rem; font-weight: 700; margin-top: .6rem; }
+  .field select, .field input[type="range"], .field input[type="text"], .field input[type="number"] { width: 100%; min-height: 48px; }
+  .field select, .field input[type="text"], .field input[type="number"] { font: inherit; padding: .4rem .5rem; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); color: var(--fg); box-sizing: border-box; }
+  .custom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .custom[hidden] { display: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .9rem 0 .4rem; }
+  .actions .btn { min-height: 48px; }
+  .err { color: var(--ginger); font-weight: 700; }
+  .status { color: var(--muted); margin: .3rem 0 0; }
+  .muted { color: var(--muted); font-size: .92rem; margin: .3rem 0; }
+  .block { margin-top: 1rem; }
+  .block h2, .head-card h2 { margin-top: 0; }
+  .privacy { background: var(--cream); }
+
+  .headline { font-weight: 700; font-size: 1.15rem; margin: .2rem 0 .6rem; min-height: 3.2em; }
+  .drumhead { position: relative; width: min(100%, 22rem); aspect-ratio: 1; margin: 0 auto; }
+  .ring {
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--green);
+    border-radius: 50%;
+    background: var(--cream);
+  }
+  .ring :global(.lug) {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: 3.4rem;
+    min-width: 48px;
+    height: 3.4rem;
+    min-height: 48px;
+    display: grid;
+    place-content: center;
+    gap: 0;
+    padding: 0;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+    background: var(--card);
+    color: var(--fg);
+    font: inherit;
+    line-height: 1.05;
+    cursor: pointer;
+  }
+  .ring :global(.lug .num) { font-weight: 700; font-size: 1.05rem; }
+  .ring :global(.lug .dev) { font-size: .72rem; min-height: .8rem; }
+  .ring :global(.lug[data-zone="good"]) { background: var(--z-good); border: 3px solid var(--green); }
+  .ring :global(.lug[data-zone="close"]) { background: var(--z-close); border: 3px dashed var(--ginger); }
+  .ring :global(.lug[data-zone="off"]) { background: var(--z-off); border: 3px double var(--ginger); }
+  .ring :global(.lug[aria-current="true"]) { outline: 3px solid var(--navy); outline-offset: 2px; }
+  .centre-read {
+    position: absolute;
+    inset: 24%;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    pointer-events: none;
+  }
+  .centre-read p { margin: 0; }
+  .note { font: 700 clamp(1.6rem, 9vw, 2.4rem) Georgia, 'Iowan Old Style', 'Palatino Linotype', serif; color: var(--green); min-height: 1.1em; }
+  .hz { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .vs { font-size: .85rem; color: var(--muted); }
+  .level { height: .5rem; margin: .8rem 0 .2rem; border: 1px solid var(--muted); border-radius: 4px; overflow: hidden; }
+  .level span { display: block; height: 100%; width: 0; background: var(--green2); }
+  .spread { margin: .3rem 0; color: var(--muted); font-size: .92rem; min-height: 1.4em; }
+  .list { margin: .4rem 0 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
+  .list :global(li) { padding: .3rem .5rem; border-left: 4px solid var(--line); font-size: .95rem; overflow-wrap: anywhere; }
+  .list :global(li[data-zone="good"]) { border-left: 4px solid var(--green); }
+  .list :global(li[data-zone="close"]) { border-left: 4px dashed var(--ginger); }
+  .list :global(li[data-zone="off"]) { border-left: 4px double var(--ginger); }
+
+  /* Phones: Start and Start over sit on the bottom edge, in thumb reach, like the drum page. */
+  @media (max-width: 719px) {
+    .actions-main {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      margin: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .4rem;
+      padding: .5rem 1.1rem calc(.5rem + env(safe-area-inset-bottom, 0px));
+      background: var(--bg);
+      border-top: 1px solid var(--line);
+      box-shadow: 0 -8px 18px rgba(42, 29, 20, .08);
+    }
+    .actions-main .btn { width: 100%; min-height: 48px; padding: .4rem .3rem; line-height: 1.2; text-align: center; }
+    :global(body:has([data-drum-tuner])) { padding-bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px)) !important; }
+  }
+
+  /* Small phone held sideways: the bar becomes a rail on the right so it does not eat the height. */
+  @media (max-width: 719px) and (max-height: 500px) and (orientation: landscape) {
+    .actions-main {
+      top: 0;
+      left: auto;
+      bottom: 0;
+      right: 0;
+      width: calc(9rem + env(safe-area-inset-right, 0px));
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      overflow-y: auto;
+      padding: .6rem calc(.6rem + env(safe-area-inset-right, 0px)) .6rem .6rem;
+      border-top: 0;
+      border-left: 1px solid var(--line);
+      box-shadow: -8px 0 18px rgba(42, 29, 20, .08);
+    }
+    :global(body:has([data-drum-tuner])) {
+      padding-bottom: 0 !important;
+      padding-right: calc(9rem + env(safe-area-inset-right, 0px));
+    }
+  }
+
+  :global(html[data-a11y-contrast=high]) .ring { border-color: #000; }
+  :global(html[data-a11y-contrast=high]) .privacy { background: #fff; }
+  :global(html[data-a11y-contrast=high]) .field select,
+  :global(html[data-a11y-contrast=high]) .field input[type="text"],
+  :global(html[data-a11y-contrast=high]) .field input[type="number"] { border-color: #000; }
+</style>
